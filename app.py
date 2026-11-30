@@ -144,6 +144,14 @@ def to_num(values):
     s = s.str.replace(' ', '', regex=False).str.replace(',', '.', regex=False)
     return pd.to_numeric(s, errors='coerce')
 
+# --- OUTIL : encadré qui s'étire à la hauteur de son voisin (cartes alignées, sans trous) ---
+def card():
+    try:
+        return st.container(border=True, height="stretch")
+    except Exception:
+        # Anciennes versions de Streamlit : encadré classique
+        return st.container(border=True)
+
 # --- 2. IMPORTATION DU CSV ---
 st.sidebar.header("📁 Données WMS / CSV")
 uploaded_file = st.sidebar.file_uploader("Importer le CSV quotidien", type=["csv"])
@@ -295,7 +303,7 @@ if uploaded_file is not None:
     if pd.isna(mean_af_days): mean_af_days = val_taux_pct
 
     with top_c2:
-        with st.container(border=True):
+        with card():
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>⏱️ Préparées à Temps</div>", unsafe_allow_html=True)
 
             oc1, oc2 = st.columns(2)
@@ -407,7 +415,7 @@ if uploaded_file is not None:
     with top_c3:
         header_delai_title = "🏆 DÉLAI D'EXPÉDITION"
         header_delai_bg = "#1a4d2e"
-        with st.container(border=True):
+        with card():
             st.markdown(f"<div style='background-color: {header_delai_bg}; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px; text-align: center;'>{header_delai_title}</div>", unsafe_allow_html=True)
 
             sub_c_inputs, sub_c_chart = st.columns([1.1, 1])
@@ -443,7 +451,7 @@ if uploaded_file is not None:
                     barmode='overlay',
                     yaxis=dict(range=[0, 2.0], showgrid=False, zeroline=False, tickvals=[0, 0.5, 1, 1.5, 2]),
                     xaxis=dict(showgrid=False, visible=False),
-                    height=210,
+                    height=330,
                     margin=dict(t=5, b=5, l=10, r=5),
                     plot_bgcolor='white', paper_bgcolor='white', showlegend=False
                 )
@@ -490,7 +498,7 @@ if uploaded_file is not None:
     if pd.isna(val_prod): val_prod = 0.0
 
     with mid_c1:
-        with st.container(border=True):
+        with card():
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>📊 Productivité P2 - 15 Derniers Jours</div>", unsafe_allow_html=True)
             st.number_input("🎯 Objectif Productivité P2 (saisie manuelle)", step=0.5, key='obj_prod', on_change=update_config)
             obj_prod = st.session_state.obj_prod
@@ -521,13 +529,13 @@ if uploaded_file is not None:
                     line=dict(color="#8b008b", width=2, dash="solid"), layer="below"
                 )
                 fig_p2.update_layout(
-                    plot_bgcolor='white', paper_bgcolor='white', height=270,
+                    plot_bgcolor='white', paper_bgcolor='white', height=440,
                     margin=dict(t=20, b=20, l=20, r=20), showlegend=False
                 )
                 st.plotly_chart(fig_p2, use_container_width=True)
 
     with mid_c2:
-        with st.container(border=True):
+        with card():
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>📈 Cadence Heure par Heure (vs Moyennes 30j & Jour)</div>", unsafe_allow_html=True)
 
             hour_cols = [c for c in df.columns if any(h in str(c) for h in ['07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'])]
@@ -563,7 +571,11 @@ if uploaded_file is not None:
                     showarrow=False, xanchor="left", yanchor="bottom", yshift=5, xshift=5,
                     font=dict(color="rgba(46, 125, 50, 0.8)", size=11, family="Arial Black")
                 )
-
+                fig.add_annotation(
+                    x=hours_labels[-1], y=mean_today, text=f"Moy. Jour: {mean_today:.0f}",
+                    showarrow=False, xanchor="left", yanchor="bottom", yshift=22, xshift=5,
+                    font=dict(color="rgba(0, 0, 139, 0.8)", size=11, family="Arial Black")
+                )
 
                 max_historical_hour = df[hour_cols].apply(pd.to_numeric, errors='coerce').max().max()
                 if pd.isna(max_historical_hour): max_historical_hour = row_hours.max()
@@ -576,7 +588,7 @@ if uploaded_file is not None:
                 ))
 
                 fig.update_layout(
-                    plot_bgcolor='white', paper_bgcolor='white', height=330,
+                    plot_bgcolor='white', paper_bgcolor='white', height=515,
                     margin=dict(t=25, b=20, l=20, r=70), showlegend=True,
                     xaxis=dict(type='category'),
                     legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1)
@@ -595,7 +607,7 @@ if uploaded_file is not None:
     col_cad_pers = 'Colis/h/personne préparés' if 'Colis/h/personne préparés' in df.columns else next(
         (c for c in df.columns if 'colis/h/personne' in str(c).lower()), None)
 
-    def draw_cadence_gauge(col_name, obj_key, label, unit_label, fmt, step):
+    def draw_cadence_gauge(col_name, obj_key, label, fmt):
         if col_name is None:
             st.warning(f"Colonne « {label} » introuvable dans le CSV.")
             return
@@ -618,14 +630,12 @@ if uploaded_file is not None:
         else:
             color = "#2e7d32" if val >= obj else "#8b0000"
             banner_bg = "#1a4d2e"
-            banner_txt = label
+            banner_txt = f"{label} <span style='font-weight:normal; opacity:0.85;'>· record {max_val:{fmt}}</span>"
 
         st.markdown(
             f"<div style='background-color: {banner_bg}; color: white; padding: 4px 8px; font-weight: bold; "
             f"border-radius: 5px; text-align: center; font-size: 0.85em; margin-bottom: 4px;'>{banner_txt}</div>",
             unsafe_allow_html=True)
-
-        st.number_input(f"🎯 Objectif ({unit_label})", step=step, key=obj_key, on_change=update_config)
 
         steps = [{'range': [0, obj_gauge], 'color': '#ffebee'}]
         if obj_gauge < max_val:
@@ -635,7 +645,6 @@ if uploaded_file is not None:
             mode="gauge+number",
             value=min(val, max_val),
             number={'valueformat': fmt, 'font': {'color': color, 'size': 24}},
-            title={'text': f"<span style='font-size:11px; color:gray;'>Record : {max_val:{fmt}} {unit_label}</span>"},
             gauge={
                 'axis': {'range': [0, max_val], 'tickwidth': 1, 'tickcolor': "gray"},
                 'bar': {'color': color},
@@ -648,14 +657,20 @@ if uploaded_file is not None:
                 }
             }
         ))
-        fig_cad.update_layout(height=140, margin=dict(t=25, b=0, l=20, r=20))
+        fig_cad.update_layout(height=165, margin=dict(t=20, b=5, l=25, r=25))
         st.plotly_chart(fig_cad, use_container_width=True)
 
     with mid_c3:
-        with st.container(border=True):
+        with card():
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>⚡ Cadence colis par heure</div>", unsafe_allow_html=True)
-            draw_cadence_gauge(col_cad_equipe, 'obj_cadence_equipe', "Équipe", "colis/h", ".0f", 5.0)
-            draw_cadence_gauge(col_cad_pers, 'obj_cadence_pers', "Par personne", "colis/h/pers.", ".1f", 0.5)
+            # Les deux objectifs côte à côte (une seule ligne) pour gagner de la hauteur
+            cc1, cc2 = st.columns(2)
+            with cc1:
+                st.number_input("🎯 Obj. équipe", step=5.0, key='obj_cadence_equipe', on_change=update_config)
+            with cc2:
+                st.number_input("🎯 Obj. / pers.", step=0.5, key='obj_cadence_pers', on_change=update_config)
+            draw_cadence_gauge(col_cad_equipe, 'obj_cadence_equipe', "Équipe (colis/h)", ".0f")
+            draw_cadence_gauge(col_cad_pers, 'obj_cadence_pers', "Par personne", ".1f")
 
     st.markdown('</div>', unsafe_allow_html=True)  # Fin du fond de section Veille
 
