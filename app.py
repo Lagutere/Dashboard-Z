@@ -563,11 +563,7 @@ if uploaded_file is not None:
                     showarrow=False, xanchor="left", yanchor="bottom", yshift=5, xshift=5,
                     font=dict(color="rgba(46, 125, 50, 0.8)", size=11, family="Arial Black")
                 )
-                fig.add_annotation(
-                    x=hours_labels[-1], y=mean_today, text=f"Moy. Jour: {mean_today:.0f}",
-                    showarrow=False, xanchor="left", yanchor="bottom", yshift=22, xshift=5,
-                    font=dict(color="rgba(0, 0, 139, 0.8)", size=11, family="Arial Black")
-                )
+
 
                 max_historical_hour = df[hour_cols].apply(pd.to_numeric, errors='coerce').max().max()
                 if pd.isna(max_historical_hour): max_historical_hour = row_hours.max()
