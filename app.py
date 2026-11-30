@@ -27,7 +27,10 @@ def save_config():
         'obj_delai_autre': st.session_state.get('obj_delai_autre', 0.80),
         'obj_temps_lundi': st.session_state.get('obj_temps_lundi', 80.0),
         'obj_temps_autre': st.session_state.get('obj_temps_autre', 90.0),
-        'obj_prod': st.session_state.get('obj_prod', 18.0)
+        'obj_prod': st.session_state.get('obj_prod', 18.0),
+        # NOUVEAU : objectifs uniques de l'encadré "Cadence colis par heure"
+        'obj_cadence_equipe': st.session_state.get('obj_cadence_equipe', 150.0),
+        'obj_cadence_pers': st.session_state.get('obj_cadence_pers', 28.0)
     }
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=4)
@@ -40,7 +43,7 @@ st.set_page_config(page_title="Dashboard Logistique - Ziggy", layout="wide")
 st.markdown("""
     <style>
     .main { background-color: #f7f9f6; }
-    
+
     /* Grand bandeau titre principal */
     .main-title-banner {
         background-color: #1a4d2e;
@@ -124,9 +127,22 @@ if 'obj_temps_autre' not in st.session_state:
 if 'obj_prod' not in st.session_state:
     st.session_state.obj_prod = saved_data.get('obj_prod', 18.0)
 
+# NOUVEAU : objectifs de l'encadré "Cadence colis par heure" (un seul objectif par cadran)
+if 'obj_cadence_equipe' not in st.session_state:
+    st.session_state.obj_cadence_equipe = float(saved_data.get('obj_cadence_equipe', 150.0))
+if 'obj_cadence_pers' not in st.session_state:
+    st.session_state.obj_cadence_pers = float(saved_data.get('obj_cadence_pers', 28.0))
+
 # --- CALLBACK DE SAUVEGARDE AUTOMATIQUE ---
 def update_config():
     save_config()
+
+# --- OUTIL : conversion numérique robuste (gère "12,5", espaces, #DIV/0!...) ---
+def to_num(values):
+    s = pd.Series(values) if not isinstance(values, pd.Series) else values
+    s = s.astype(str).str.replace(' ', '', regex=False).str.replace('\xa0', '', regex=False)
+    s = s.str.replace(' ', '', regex=False).str.replace(',', '.', regex=False)
+    return pd.to_numeric(s, errors='coerce')
 
 # --- 2. IMPORTATION DU CSV ---
 st.sidebar.header("📁 Données WMS / CSV")
@@ -138,13 +154,13 @@ if uploaded_file is not None:
     except:
         uploaded_file.seek(0)
         df = pd.read_csv(uploaded_file, encoding='utf-8', sep=None, engine='python')
-    
+
     df.columns = df.columns.str.strip()
 
     # --- SÉLECTION DES DATES ---
     df['Date_parsed'] = pd.to_datetime(df['Date'], errors='coerce', dayfirst=True)
     valid_dates = df['Date_parsed'].dropna().dt.date.unique()
-    
+
     if len(valid_dates) > 0:
         default_date = valid_dates[-1]
     else:
@@ -153,7 +169,7 @@ if uploaded_file is not None:
     selected_date = st.sidebar.date_input("📅 Sélectionner la date du point", value=default_date)
 
     df_selected = df[df['Date_parsed'].dt.date == selected_date]
-    
+
     if df_selected.empty:
         idx_selected = len(df) - 1
         row_veille = df.iloc[-1]
@@ -190,7 +206,7 @@ if uploaded_file is not None:
         col_colis_exp = 'COLIS préparés (Shipment)' if 'COLIS préparés (Shipment)' in df.columns else df.columns[11]
         val_colis = pd.to_numeric(row_veille.get(col_colis_exp, 0), errors='coerce')
         if pd.isna(val_colis): val_colis = 0
-        
+
         # Record global
         max_colis = pd.to_numeric(df[col_colis_exp], errors='coerce').max()
         if pd.isna(max_colis) or max_colis == 0: max_colis = 1646
@@ -203,16 +219,16 @@ if uploaded_file is not None:
 
         jours_noms = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']
         nom_jour_actuel = jours_noms[day_of_week]
-        
+
         is_record_colis = (val_colis >= max_colis) and (val_colis > 0)
 
         bg_header = "#b8860b" if is_record_colis else "#1a4d2e"
         title_text = "🏆 RECORD COLIS EXPÉDIÉS" if is_record_colis else "📦 Colis Expédiés"
-        
+
         with st.container(border=True):
             st.markdown(f"<div style='background-color: {bg_header}; color: white; padding: 8px; font-weight: bold; border-radius: 5px; text-align: center; margin-bottom: 5px;'>{title_text}</div>", unsafe_allow_html=True)
             st.markdown(f"<h1 style='color: {bg_header}; text-align: center; font-size: 2.0em; margin: 0;'>{val_colis:,.0f}</h1>", unsafe_allow_html=True)
-            
+
             # Affichage des records en bas de l'encadré
             st.markdown(f"<p style='text-align: right; color: #666; margin: 0 0 0 0; font-size: 0.8em;'>Record : {max_colis:,.0f}</p>", unsafe_allow_html=True)
             st.markdown(f"<p style='text-align: right; color: #888; margin: 0 0 2px 0; font-size: 0.75em;'>Record {nom_jour_actuel} : {max_colis_dow:,.0f}</p>", unsafe_allow_html=True)
@@ -244,7 +260,7 @@ if uploaded_file is not None:
 
         with st.container(border=True):
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 8px; font-weight: bold; border-radius: 5px; margin-bottom: 5px;'>📦 Reste à Fabriquer (Commandes)</div>", unsafe_allow_html=True)
-            
+
             fig_donut = go.Figure(data=[go.Pie(
                 labels=['Fabriqué (Cde)', 'Restant à fabriquer / RAF (Cde)'],
                 values=[val_fabrique, val_raf],
@@ -272,7 +288,7 @@ if uploaded_file is not None:
     col_af_name = df.columns[31] if len(df.columns) > 31 else col_taux_temps
     df['temp_day_of_week'] = df['Date_parsed'].dt.dayofweek
     df_working_30 = df[df['temp_day_of_week'] < 5].tail(30)
-    
+
     s_af_days = pd.to_numeric(df_working_30[col_af_name], errors='coerce')
     s_af_days_pct = s_af_days.apply(lambda x: x * 100 if x <= 2.0 else x)
     mean_af_days = s_af_days_pct[s_af_days_pct > 0].mean()
@@ -281,7 +297,7 @@ if uploaded_file is not None:
     with top_c2:
         with st.container(border=True):
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>⏱️ Préparées à Temps</div>", unsafe_allow_html=True)
-            
+
             oc1, oc2 = st.columns(2)
             with oc1:
                 st.number_input("Obj. Lundi (%)", step=1.0, key='obj_temps_lundi', on_change=update_config)
@@ -385,7 +401,7 @@ if uploaded_file is not None:
         s_delai_all = pd.to_numeric(df[col_delai[0]], errors='coerce')
         min_af_val = s_delai_all[s_delai_all > 0].min()
 
-    if pd.isna(min_af_val): 
+    if pd.isna(min_af_val):
         min_af_val = val_delai_num
 
     with top_c3:
@@ -393,7 +409,7 @@ if uploaded_file is not None:
         header_delai_bg = "#1a4d2e"
         with st.container(border=True):
             st.markdown(f"<div style='background-color: {header_delai_bg}; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px; text-align: center;'>{header_delai_title}</div>", unsafe_allow_html=True)
-            
+
             sub_c_inputs, sub_c_chart = st.columns([1.1, 1])
 
             with sub_c_inputs:
@@ -465,7 +481,9 @@ if uploaded_file is not None:
             st.warning("Colonnes 'J-5' à 'J' (CDES Retard) introuvables dans le CSV.")
 
     # GRAPHIQUES MID
-    mid_c1, mid_c2 = st.columns(2)
+    # MODIFIÉ : 3 colonnes au lieu de 2 -> Productivité P2 et Cadence Heure par Heure sont
+    # un peu plus étroites, et le nouvel encadré "Cadence colis par heure" se place à droite.
+    mid_c1, mid_c2, mid_c3 = st.columns([1.05, 1.35, 0.8])
 
     col_prod_p2 = 'Productivité P2' if 'Productivité P2' in df.columns else [c for c in df.columns if 'Productivité P2' in str(c)][0]
     val_prod = pd.to_numeric(row_veille.get(col_prod_p2, 0), errors='coerce')
@@ -511,7 +529,7 @@ if uploaded_file is not None:
     with mid_c2:
         with st.container(border=True):
             st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>📈 Cadence Heure par Heure (vs Moyennes 30j & Jour)</div>", unsafe_allow_html=True)
-            
+
             hour_cols = [c for c in df.columns if any(h in str(c) for h in ['07:00', '08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'])]
             if not hour_cols and len(df.columns) > 106:
                 hour_cols = df.columns[103:113]
@@ -560,7 +578,7 @@ if uploaded_file is not None:
                     x=hours_labels, y=row_hours.values, name=str(selected_date),
                     text=row_hours.values, textposition='outside', marker_color=bar_colors
                 ))
-                
+
                 fig.update_layout(
                     plot_bgcolor='white', paper_bgcolor='white', height=330,
                     margin=dict(t=25, b=20, l=20, r=70), showlegend=True,
@@ -568,6 +586,80 @@ if uploaded_file is not None:
                     legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1)
                 )
                 st.plotly_chart(fig, use_container_width=True)
+
+    # ==========================================
+    # NOUVEAU : ENCADRÉ "CADENCE COLIS PAR HEURE"
+    # Cadran du haut  = équipe (Excel AO : "Colis/h préparés")
+    # Cadran du bas   = par personne (Excel AR : "Colis/h/personne préparés")
+    # Max du cadran   = max de toute la colonne -> record = cadran plein, en or
+    # ==========================================
+    # Recherche par nom (plus fiable que la lettre de colonne, qui est décalée d'un cran dans le CSV)
+    col_cad_equipe = 'Colis/h préparés' if 'Colis/h préparés' in df.columns else next(
+        (c for c in df.columns if 'colis/h' in str(c).lower() and 'personne' not in str(c).lower()), None)
+    col_cad_pers = 'Colis/h/personne préparés' if 'Colis/h/personne préparés' in df.columns else next(
+        (c for c in df.columns if 'colis/h/personne' in str(c).lower()), None)
+
+    def draw_cadence_gauge(col_name, obj_key, label, unit_label, fmt, step):
+        if col_name is None:
+            st.warning(f"Colonne « {label} » introuvable dans le CSV.")
+            return
+
+        val = to_num([row_veille.get(col_name, 0)]).iloc[0]
+        if pd.isna(val): val = 0.0
+
+        s_all = to_num(df[col_name])
+        max_val = s_all[s_all > 0].max()
+        if pd.isna(max_val) or max_val <= 0: max_val = max(val, 1.0)
+
+        is_record = (val >= max_val) and (val > 0)
+        obj = float(st.session_state[obj_key])
+        obj_gauge = min(obj, max_val)
+
+        if is_record:
+            color = "#b8860b"          # orange doré, comme "RECORD COLIS EXPÉDIÉS"
+            banner_bg = "#b8860b"
+            banner_txt = f"🏆 RECORD {label.upper()}"
+        else:
+            color = "#2e7d32" if val >= obj else "#8b0000"
+            banner_bg = "#1a4d2e"
+            banner_txt = label
+
+        st.markdown(
+            f"<div style='background-color: {banner_bg}; color: white; padding: 4px 8px; font-weight: bold; "
+            f"border-radius: 5px; text-align: center; font-size: 0.85em; margin-bottom: 4px;'>{banner_txt}</div>",
+            unsafe_allow_html=True)
+
+        st.number_input(f"🎯 Objectif ({unit_label})", step=step, key=obj_key, on_change=update_config)
+
+        steps = [{'range': [0, obj_gauge], 'color': '#ffebee'}]
+        if obj_gauge < max_val:
+            steps.append({'range': [obj_gauge, max_val], 'color': '#e8f5e9'})
+
+        fig_cad = go.Figure(go.Indicator(
+            mode="gauge+number",
+            value=min(val, max_val),
+            number={'valueformat': fmt, 'font': {'color': color, 'size': 24}},
+            title={'text': f"<span style='font-size:11px; color:gray;'>Record : {max_val:{fmt}} {unit_label}</span>"},
+            gauge={
+                'axis': {'range': [0, max_val], 'tickwidth': 1, 'tickcolor': "gray"},
+                'bar': {'color': color},
+                'bgcolor': "white",
+                'steps': steps,
+                'threshold': {
+                    'line': {'color': "#8b008b", 'width': 4},
+                    'thickness': 0.8,
+                    'value': obj_gauge
+                }
+            }
+        ))
+        fig_cad.update_layout(height=140, margin=dict(t=25, b=0, l=20, r=20))
+        st.plotly_chart(fig_cad, use_container_width=True)
+
+    with mid_c3:
+        with st.container(border=True):
+            st.markdown("<div style='background-color: #1a4d2e; color: white; padding: 10px; font-weight: bold; border-radius: 5px; margin-bottom: 10px;'>⚡ Cadence colis par heure</div>", unsafe_allow_html=True)
+            draw_cadence_gauge(col_cad_equipe, 'obj_cadence_equipe', "Équipe", "colis/h", ".0f", 5.0)
+            draw_cadence_gauge(col_cad_pers, 'obj_cadence_pers', "Par personne", "colis/h/pers.", ".1f", 0.5)
 
     st.markdown('</div>', unsafe_allow_html=True)  # Fin du fond de section Veille
 
