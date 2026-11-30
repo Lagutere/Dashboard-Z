@@ -1,4 +1,5 @@
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -156,7 +157,61 @@ def card():
 st.sidebar.header("📁 Données WMS / CSV")
 uploaded_file = st.sidebar.file_uploader("Importer le CSV quotidien", type=["csv"])
 
+# --- BOUTON DE CAPTURE : télécharge TOUT le dashboard en une seule image PNG ---
+# (la capture pleine page du navigateur ne voit que la partie visible, car Streamlit
+#  fait défiler un conteneur interne ; ici on photographie directement ce conteneur)
+CAPTURE_HTML = """
+<script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+<button id="btn-capture" style="width:100%; padding:10px; background:#1a4d2e; color:white; border:none;
+        border-radius:8px; font-weight:bold; font-size:15px; cursor:pointer; font-family:sans-serif;">
+  📸 Capturer le dashboard
+</button>
+<div id="capture-msg" style="font-size:12px; color:#666; margin-top:6px; font-family:sans-serif;"></div>
+<script>
+const btn = document.getElementById('btn-capture');
+const msg = document.getElementById('capture-msg');
+btn.onclick = async () => {
+  const doc = window.parent.document;
+  const target = doc.querySelector('[data-testid="stMainBlockContainer"]')
+              || doc.querySelector('.block-container')
+              || doc.querySelector('[data-testid="stMain"]');
+  if (!target) { msg.textContent = "Zone du dashboard introuvable."; return; }
+  if (typeof htmlToImage === 'undefined') { msg.textContent = "Bibliothèque de capture non chargée (connexion internet ?)."; return; }
+  btn.disabled = true; msg.textContent = "Capture en cours…";
+  try {
+    const opts = {
+      backgroundColor: '#ffffff',
+      pixelRatio: 2,
+      width: target.scrollWidth,
+      height: target.scrollHeight,
+      // on ignore les barres d'outils Plotly
+      filter: (node) => !(node.classList && (node.classList.contains('modebar-container')))
+    };
+    // Safari rend parfois une image vide au premier essai : on fait un premier passage "à blanc"
+    const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
+    if (isSafari) { await htmlToImage.toPng(target, opts); }
+    const dataUrl = await htmlToImage.toPng(target, opts);
+    const a = doc.createElement('a');
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    a.download = `dashboard_ziggy_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}.png`;
+    a.href = dataUrl;
+    doc.body.appendChild(a); a.click(); a.remove();
+    msg.textContent = "✅ Image téléchargée.";
+  } catch (e) {
+    console.error(e);
+    msg.textContent = "❌ Échec de la capture : " + e;
+  }
+  btn.disabled = false;
+};
+</script>
+"""
+
 if uploaded_file is not None:
+    with st.sidebar:
+        st.markdown("---")
+        components.html(CAPTURE_HTML, height=80)
+
     try:
         df = pd.read_csv(uploaded_file, encoding='utf-16', sep=None, engine='python')
     except:
@@ -571,7 +626,11 @@ if uploaded_file is not None:
                     showarrow=False, xanchor="left", yanchor="bottom", yshift=5, xshift=5,
                     font=dict(color="rgba(46, 125, 50, 0.8)", size=11, family="Arial Black")
                 )
-
+                fig.add_annotation(
+                    x=hours_labels[-1], y=mean_today, text=f"Moy. Jour: {mean_today:.0f}",
+                    showarrow=False, xanchor="left", yanchor="bottom", yshift=22, xshift=5,
+                    font=dict(color="rgba(0, 0, 139, 0.8)", size=11, family="Arial Black")
+                )
 
                 max_historical_hour = df[hour_cols].apply(pd.to_numeric, errors='coerce').max().max()
                 if pd.isna(max_historical_hour): max_historical_hour = row_hours.max()
